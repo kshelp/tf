@@ -67,3 +67,6 @@ Thumbs.db
 .idea/
 
 # 주의: .terraform.lock.hcl 은 제외하지 않는다 (버전 관리에 포함)
+
+# /docs 폴더 제외
+#docs/

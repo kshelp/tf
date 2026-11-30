@@ -215,3 +215,55 @@ variable "gitops_app_name" {
   description = "Argo CD Application 이름"
   default     = "web-was"
 }
+
+# ---------- 배포 사용자·역할 (deployers.tf) ----------
+# 계정 전체 리소스(사용자, 배포 역할, 권한 경계, State 버킷)를 만들 환경(워크스페이스).
+# var.env가 이 값과 같을 때만 만든다. null이면 만들지 않는다.
+variable "deployers_env" {
+  type        = string
+  description = "배포 사용자·역할·State 버킷을 관리할 환경. 이 환경(워크스페이스)에서만 만든다. null이면 만들지 않는다"
+  default     = "dev"
+  nullable    = true
+}
+
+variable "environments" {
+  type = map(object({
+    user        = string
+    require_mfa = optional(bool, false)
+    admin       = optional(bool, false) # true면 사용자에게 AdministratorAccess를 직접 붙인다
+  }))
+  description = "환경 => 배포 사용자. 사용자는 자기 환경의 배포 역할 tf-deployer-<env>만 맡을(AssumeRole) 수 있다(admin = true면 계정 전체 관리자)"
+  default = {
+    dev  = { user = "dev", admin = true }
+    stg  = { user = "stg" }
+    prod = { user = "prod" }
+  }
+  validation {
+    condition     = alltrue([for k in keys(var.environments) : can(regex("^[a-z0-9]+$", k))])
+    error_message = "환경 이름은 영문 소문자와 숫자만 쓴다(리소스 이름 접두사로 쓰인다)."
+  }
+}
+
+variable "state_bucket_name" {
+  type        = string
+  description = "Terraform State 버킷 이름. null이면 tfstate-<계정 ID>-<리전>"
+  default     = null
+}
+
+variable "state_key_prefix" {
+  type        = string
+  description = "State 객체 경로 접두사. 환경별 키는 <접두사>/<env>/terraform.tfstate (배포 역할이 접근할 수 있는 범위)"
+  default     = "ch05/5.6"
+}
+
+variable "max_session_duration" {
+  type        = number
+  description = "배포 역할 세션 최대 시간(초). EKS 생성·삭제가 오래 걸리므로 1시간보다 길게 둔다"
+  default     = 14400
+}
+
+variable "console_access" {
+  type        = bool
+  description = "true면 사용자에게 콘솔 로그인 암호(초기 암호, 첫 로그인 시 변경)를 만든다. 실습용: 초기 암호가 State에 평문으로 남는다"
+  default     = true
+}

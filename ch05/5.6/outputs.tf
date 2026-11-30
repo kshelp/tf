@@ -126,3 +126,65 @@ output "app_images" {
   description = "Argo CD가 배포하는 web·was 이미지"
   value       = { for app, repo in aws_ecr_repository.this : app => "${repo.repository_url}:${local.app_image_tags[app]}" }
 }
+
+# ---------- 배포 사용자·역할 (deployers.tf) ----------
+# deployers_env가 아닌 환경(워크스페이스)에서는 null 또는 빈 값이다.
+output "state_bucket" {
+  description = "환경별 State를 저장할 S3 버킷 (S3 백엔드로 옮길 때 사용)"
+  value       = one(aws_s3_bucket.state[*].bucket)
+}
+
+output "deployers" {
+  description = "환경별 사용자·배포 역할·권한 경계"
+  value = {
+    for env, cfg in local.deployers : env => {
+      user        = aws_iam_user.this[env].name
+      role_arn    = aws_iam_role.deployer[env].arn
+      boundary    = aws_iam_policy.boundary[env].arn
+      require_mfa = cfg.require_mfa
+      admin       = cfg.admin
+      state_key   = "${var.state_key_prefix}/${env}/terraform.tfstate"
+    }
+  }
+}
+
+output "aws_config" {
+  # 사용자 이름이 환경 이름과 같을 수 있으므로(dev 등) 역할 프로필은 <env>-deployer로 둔다.
+  # 같은 이름이면 source_profile이 자기 자신을 가리켜 순환 참조 오류가 난다.
+  description = "~/.aws/config에 추가할 배포 역할 프로필(<env>-deployer). 사용자 프로필(dev 등)의 액세스 키는 ~/.aws/credentials에 둔다"
+  value = join("\n", [
+    for env, cfg in local.deployers : join("\n", compact([
+      "[profile ${env}-deployer]",
+      "role_arn         = ${aws_iam_role.deployer[env].arn}",
+      "source_profile   = ${aws_iam_user.this[env].name}",
+      "region           = ${var.region}",
+      "duration_seconds = ${var.max_session_duration}",
+      cfg.require_mfa ? "mfa_serial       = arn:${local.partition}:iam::${local.account_id}:mfa/<MFA 장치 이름>" : "",
+      "",
+    ]))
+  ])
+}
+
+output "account_id" {
+  description = "IAM 사용자가 속한 AWS 계정 ID (콘솔 로그인 화면의 '계정 ID')"
+  value       = local.account_id
+}
+
+output "console_signin_url" {
+  description = "IAM 사용자 콘솔 로그인 주소"
+  value       = "https://${local.account_id}.signin.aws.amazon.com/console"
+}
+
+output "console_switch_role_urls" {
+  description = "로그인 후 배포 역할로 전환하는 주소"
+  value = {
+    for env in keys(local.deployers) : env =>
+    "https://signin.aws.amazon.com/switchrole?account=${local.account_id}&roleName=${aws_iam_role.deployer[env].name}&displayName=${env}"
+  }
+}
+
+output "initial_passwords" {
+  description = "사용자별 초기 암호 (첫 로그인 때 변경해야 함). 확인: terraform output -json initial_passwords"
+  value       = { for k, v in aws_iam_user_login_profile.this : v.user => v.password }
+  sensitive   = true
+}
