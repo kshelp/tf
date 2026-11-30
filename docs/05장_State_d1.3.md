@@ -1,3 +1,7 @@
+
+
+**terraform apply**
+
 # 05장 State
 
 - 테라폼은 Stateful(상태가 있는) 애플리케이션이다.
@@ -13,7 +17,8 @@
 
 ```
 # 1. State 동작 확인을 위한 테라폼 구성 예제와 사용된 random 프로바이더 
-ubuntu@k8s-worker3:~/dev/workspace/cloud/tf/ch05/5.1$ cat main.tf 
+> cd ch05/5.1
+> cat main.tf 
 # random_password 리소스를 선언하고, 리소스 이름을 password로 지정
 resource "random_password" "password" {
 
@@ -30,13 +35,12 @@ resource "random_password" "password" {
 
 }
 
-ubuntu@k8s-worker3:~/dev/workspace/cloud/tf/ch05/5.1$ terraform init
-
-ubuntu@k8s-worker3:~/dev/workspace/cloud/tf/ch05/5.1$ terraform apply
+> terraform init
+> terraform apply
 
 # 2. 생성된 terraform.tfstate를 확인해본다.
 # 테라폼에서는 이 JSON 형태로 작성된 State를 통해 속성과 인수를 읽고 확인할 수 있다.
-ubuntu@k8s-worker3:~/dev/workspace/cloud/tf/ch05/5.1$ cat terraform.tfstate 
+> cat terraform.tfstate 
 {
   "version": 4,
   "terraform_version": "1.12.2",
@@ -120,20 +124,21 @@ ubuntu@k8s-worker3:~/dev/workspace/cloud/tf/ch05/5.1$ cat terraform.tfstate
 ![](images/ch05/image2.png)
 
 ```
-ubuntu@k8s-worker3:~/dev/workspace/cloud/tf/ch05/5.3$ terraform workspace list
+> cd ../5.3
+> terraform workspace list
 * default
 
-ubuntu@k8s-worker3:~/dev/workspace/cloud/tf/ch05/5.3$ terraform workspace new dev
+> terraform workspace new dev
 Created and switched to workspace "dev"!
 
 You're now on a new, empty workspace. Workspaces isolate their state,
 so if you run "terraform plan" Terraform will not see any existing state
 for this configuration.
 
-ubuntu@k8s-worker3:~/dev/workspace/cloud/tf/ch05/5.3$ terraform workspace show
+> terraform workspace show
 dev
 
-ubuntu@k8s-worker3:~/dev/workspace/cloud/tf/ch05/5.3$ cat 5-3.tf 
+> cat 5-3.tf 
 # Terraform 및 Provider 설정
 terraform {
   # 사용할 Provider를 정의
@@ -166,7 +171,7 @@ data "aws_ami" "al2023" {
   # 조건에 맞는 AMI 중 가장 최근에 생성된 AMI 선택
   most_recent = true
 
-  # AMI 소유자가 Amazon인 이미지로 제한
+  # AMI(Amazon Machine Image) 소유자가 Amazon인 이미지로 제한
   owners = ["amazon"]
 
   # AMI 검색 조건 설정
@@ -214,12 +219,12 @@ resource "aws_instance" "web" {
   }
 }
 
-ubuntu@k8s-worker3:~/dev/workspace/cloud/tf/ch05/5.3$ terraform workspace show
+> terraform workspace show
 dev
 
-ubuntu@k8s-worker3:~/dev/workspace/cloud/tf/ch05/5.3$ terraform init
+> terraform init
 
-ubuntu@k8s-worker3:~/dev/workspace/cloud/tf/ch05/5.3$ terraform plan
+> terraform plan
 ...(생략)...
       + subnet_id                            = (known after apply)
       + tags                                 = {
@@ -259,10 +264,10 @@ Plan: 1 to add, 0 to change, 0 to destroy.
 
 # 3. Plan과 Apply 단계에서 특정 워크스페이스의 State를 지정할 수 있다.
 # default 워크스페이스로 전환한다.
-ubuntu@k8s-worker3:~/dev/workspace/cloud/tf/ch05/5.3$ terraform workspace select default
+> terraform workspace select default
 Switched to workspace "default".
 
-ubuntu@k8s-worker3:~/dev/workspace/cloud/tf/ch05/5.3$ terraform plan
+> terraform plan
 ...(생략)...
       + subnet_id                            = (known after apply)
       + tags                                 = {
@@ -304,6 +309,27 @@ Plan: 3 to add, 0 to change, 0 to destroy.
 
 Note: You didn't use the -out option to save this plan, so Terraform can't guarantee to take
 exactly these actions if you run "terraform apply" now.
+
+> terraform apply
+...
+  Enter a value: yes
+
+aws_instance.web[0]: Creating...
+aws_instance.web[0]: Still creating... [00m10s elapsed]
+aws_instance.web[0]: Creation complete after 13s [id=i-0da9f682fbd4cff40]
+
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed
+
+> terraform destroy
+...
+  Enter a value: yes
+
+aws_instance.web[0]: Destroying... [id=i-0da9f682fbd4cff40]
+aws_instance.web[0]: Still destroying... [id=i-0da9f682fbd4cff40, 00m10s elapsed]
+aws_instance.web[0]: Still destroying... [id=i-0da9f682fbd4cff40, 00m20s elapsed]
+aws_instance.web[0]: Destruction complete after 30s
+
+Destroy complete! Resources: 1 destroyed.
 ```
 
 ## 5.4 AWS EC2 기반 3계층(Web-WAS-DB) 구성
@@ -338,34 +364,536 @@ was1 10.0.20.10 / was2 10.0.21.10      Flask :5000
 ### 5.4.2 Terraform 코드 생성
 
 - 5.4.1 구성도의 모든 리소스(네트워크, 보안 그룹, EC2, 로드 밸런서 2개, RDS, ElastiCache, 내부 DNS)를 테라폼으로 만든다.
+- 코드 위치: `ch05/5.4`. 파일은 이 절의 순서(네트워크 → 서버 → RDS → ElastiCache → WAS LB → Web LB)대로 나눴고, 각 파일 주석에 콘솔 설정 항목을 함께 적어 두었다.
+
+#### 1) 파일 구성
+
+```
+ch05/5.4
+├── versions.tf               # Terraform·AWS 프로바이더 버전, 공통 태그
+├── variables.tf              # 입력 변수 (리전, AZ, 키 페어, 관리자 CIDR, DB 암호 등)
+├── terraform.tfvars.example  # 변수 값 예시 → terraform.tfvars로 복사해 사용
+├── network.tf                # VPC, 서브넷 8개, IGW, NAT GW 2개, 라우팅 테이블
+├── security.tf               # 계층별 보안 그룹 7개
+├── ec2.tf                    # bastion + web1·web2·was1·was2
+├── dns.tf                    # Route 53 프라이빗 호스팅 영역 cloud.local
+├── rds.tf                    # RDS MySQL + db.cloud.local
+├── elasticache.tf            # ElastiCache Redis OSS + redis.cloud.local
+├── was_lb.tf                 # 내부 NLB was-lb + was.cloud.local
+├── web_lb.tf                 # 외부 ALB web-lb
+└── outputs.tf                # bastion 공인 IP, LB DNS 이름, 엔드포인트 등
+```
+
+| 구성도 요소                                        | 테라폼 리소스                                                                          | 파일           | 콘솔 실습 대응 |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------- | -------------- | -------------- |
+| VPC `mynet`, IGW, 서브넷 8개, NAT GW 2개, 라우팅 | `aws_vpc.mynet`, `aws_subnet.this`, `aws_nat_gateway.nat`, `aws_route_table.*` | network.tf     | -              |
+| 계층별 보안 그룹 7개                               | `aws_security_group.*`                                                               | security.tf    | -              |
+| bastion, web1·web2, was1·was2 (IP 끝자리 .10)    | `aws_instance.bastion`, `aws_instance.server`                                      | ec2.tf         | -              |
+| 내부 DNS `cloud.local`                           | `aws_route53_zone.private`                                                           | dns.tf         | 5.4.5 ~ 5.4.7  |
+| RDS (db-a 기본, db-b 대기) + `db.cloud.local`    | `aws_db_instance.mysql`, `aws_route53_record.db`                                   | rds.tf         | 5.4.5 1~2      |
+| ElastiCache Redis (db-a) + `redis.cloud.local`   | `aws_elasticache_replication_group.redis`, `aws_route53_record.redis`              | elasticache.tf | 5.4.6          |
+| 내부 NLB (TCP:5000) + `was.cloud.local`          | `aws_lb.was`, `aws_lb_target_group.was`, `aws_route53_record.was`                | was_lb.tf      | 5.4.7 6~7      |
+| 외부 ALB (HTTP:80, `/healthz`)                   | `aws_lb.web`, `aws_lb_target_group.web`                                            | web_lb.tf      | 5.4.8 3        |
+
+- 테라폼은 **인프라(빈 OS 서버까지)** 만 만든다. 서버 안의 애플리케이션(DB·사용자 생성, Flask, NGINX)은 5.4.5 3, 5.4.7 1~5, 5.4.8 1~2를 따라 직접 구성한다.
+- 위 표의 "콘솔 실습 대응" 단계는 테라폼이 이미 만들었으므로, 테라폼으로 실습할 때는 건너뛴다.
+
+#### 2) versions.tf — 프로바이더 설정
+
+```hcl
+terraform {
+  required_version = ">= 1.6"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.0"   # 6.0 이상 7.0 미만
+    }
+  }
+}
+
+provider "aws" {
+  region = var.region
+
+  # 태그를 지원하는 모든 리소스에 자동으로 붙는 공통 태그
+  default_tags {
+    tags = {
+      Project   = "ch05-3tier"
+      ManagedBy = "terraform"
+    }
+  }
+}
+```
+
+- `backend` 블록이 없으므로 State는 이 폴더의 `terraform.tfstate`(로컬 파일)에 저장된다.
+- 자격 증명은 코드에 넣지 않는다. `aws configure`로 설정한 프로파일(5.4.3)을 프로바이더가 자동으로 사용한다.
+
+#### 3) variables.tf / terraform.tfvars — 입력 변수
+
+| 변수                  | 기본값                 | 설명                                                            |
+| --------------------- | ---------------------- | --------------------------------------------------------------- |
+| `region`            | `ap-northeast-2`     | 리전 (서울)                                                     |
+| `azs`               | `{ a = 2a, b = 2c }` | 서브넷 접미사 a·b와 가용 영역 매핑 (b는 **2c**)          |
+| `vpc_cidr`          | `10.0.0.0/16`        | VPC 주소 범위                                                   |
+| `key_name`          | `mykey`              | EC2 키 페어 이름. 테라폼이 만들지 않으므로 미리 생성(5.4.3 4)   |
+| `admin_cidr`        | `0.0.0.0/0`          | bastion SSH 허용 범위. **내 공인 IP/32** 로 좁히기를 권장 |
+| `instance_type`     | `t3.micro`           | bastion·web·was 공통                                          |
+| `db_instance_class` | `db.t3.micro`        | RDS 인스턴스 클래스                                             |
+| `db_username`       | `root`               | RDS 마스터 사용자                                               |
+| `db_password`       | (없음, `sensitive`)  | RDS 마스터 암호. 반드시 tfvars 등으로 지정                      |
+| `db_multi_az`       | `true`               | db-subnet-b에 대기 인스턴스. 비용을 줄이려면 `false`          |
+| `redis_node_type`   | `cache.t3.micro`     | ElastiCache 노드 유형                                           |
+
+```hcl
+# terraform.tfvars.example → cp terraform.tfvars.example terraform.tfvars
+key_name    = "mykey"
+admin_cidr  = "203.0.113.10/32" # curl -s https://checkip.amazonaws.com 결과/32
+db_password = "rootroot"        # 실습용 RDS 마스터 암호 (8자 이상)
+
+# 비용을 줄이려면
+# db_multi_az = false
+```
+
+- `sensitive = true`는 plan/apply 출력에서 값을 가릴 뿐, **State 파일에는 평문으로 저장된다.** State 파일을 Git에 올리거나 공유하지 않도록 주의한다.
+
+#### 4) network.tf — VPC, 서브넷, 게이트웨이, 라우팅
+
+```
+                AZ a (ap-northeast-2a)         AZ b (ap-northeast-2c)
+  public  :  public-subnet-a 10.0.0.0/24    public-subnet-b 10.0.1.0/24    ← ALB, NAT GW, bastion
+  web     :  web-subnet-a    10.0.10.0/24   web-subnet-b    10.0.11.0/24   ← web1, web2
+  was     :  was-subnet-a    10.0.20.0/24   was-subnet-b    10.0.21.0/24   ← was1, was2, 내부 NLB
+  db      :  db-subnet-a     10.0.30.0/24   db-subnet-b     10.0.31.0/24   ← RDS, ElastiCache
+```
+
+서브넷 8개를 리소스 블록 8개로 쓰지 않고, `locals`의 맵 하나와 `for_each`로 만든다.
+
+```hcl
+locals {
+  subnets = {
+    "public-subnet-a" = { cidr = "10.0.0.0/24",  az = "a", tier = "public" }
+    "public-subnet-b" = { cidr = "10.0.1.0/24",  az = "b", tier = "public" }
+    "web-subnet-a"    = { cidr = "10.0.10.0/24", az = "a", tier = "private" }
+    ...
+    "db-subnet-b"     = { cidr = "10.0.31.0/24", az = "b", tier = "private" }
+  }
+  # for 표현식으로 계층별 부분 맵 생성
+  public_subnets  = { for k, v in local.subnets : k => v if v.tier == "public" }
+  private_subnets = { for k, v in local.subnets : k => v if v.tier == "private" }
+}
+
+resource "aws_vpc" "mynet" {
+  cidr_block           = var.vpc_cidr
+  enable_dns_support   = true # Route 53 프라이빗 호스팅 영역 사용에 필요
+  enable_dns_hostnames = true
+  tags                 = { Name = "mynet" }
+}
+
+resource "aws_subnet" "this" {
+  for_each = local.subnets   # each.key = 서브넷 이름, each.value = { cidr, az, tier }
+
+  vpc_id                  = aws_vpc.mynet.id
+  cidr_block              = each.value.cidr
+  availability_zone       = var.azs[each.value.az]
+  map_public_ip_on_launch = each.value.tier == "public"   # 퍼블릭 서브넷만 공인 IP 자동 할당
+  tags                    = { Name = each.key, Tier = each.value.tier }
+}
+```
+
+- 다른 파일에서는 `aws_subnet.this["web-subnet-a"].id`처럼 **서브넷 이름(맵의 키)** 으로 참조한다. State에도 `aws_subnet.this["web-subnet-a"]` 주소로 기록된다.
+- NAT 게이트웨이와 프라이빗 라우팅 테이블은 `for_each = var.azs`로 **AZ마다 1개씩** 만든다. 한 AZ 장애가 다른 AZ의 아웃바운드에 영향을 주지 않게 하기 위해서다.
+
+```hcl
+resource "aws_nat_gateway" "nat" {
+  for_each      = var.azs                                        # a, b
+  allocation_id = aws_eip.nat[each.key].id
+  subnet_id     = aws_subnet.this["public-subnet-${each.key}"].id  # NAT는 퍼블릭 서브넷에
+  depends_on    = [aws_internet_gateway.igw]
+}
+
+resource "aws_route_table" "private" {
+  for_each = var.azs
+  vpc_id   = aws_vpc.mynet.id
+  route {
+    cidr_block     = "0.0.0.0/0"
+    nat_gateway_id = aws_nat_gateway.nat[each.key].id   # 같은 AZ의 NAT로
+  }
+  tags = { Name = "private-rt-${each.key}" }
+}
+
+# 프라이빗 서브넷 6개 → 자기 AZ의 private-rt (예: web-subnet-a → private-rt-a → nat-a)
+resource "aws_route_table_association" "private" {
+  for_each       = local.private_subnets
+  subnet_id      = aws_subnet.this[each.key].id
+  route_table_id = aws_route_table.private[each.value.az].id
+}
+```
+
+- 퍼블릭 서브넷 2개는 `public-rt`(0.0.0.0/0 → IGW)에 연결된다.
+
+#### 5) security.tf — 보안 그룹 7개
+
+소스를 CIDR 대신 **보안 그룹**으로 지정해 계층 간 흐름만 허용한다. 서버 IP가 바뀌거나 서버가 늘어도 규칙을 고칠 필요가 없다.
+
+```
+인터넷 ──80──▶ web-lb-sg(ALB) ──80──▶ web-sg(web1, web2)
+web-sg ──5000──▶ was-lb-sg(NLB) ──5000──▶ was-sg(was1, was2)
+was-sg ──3306──▶ mysql-sg(RDS)
+was-sg ──6379──▶ redis-sg(ElastiCache)
+관리자(admin_cidr) ──22──▶ bastion-sg ──22/3306/6379──▶ 각 계층
+```
+
+| 보안 그룹      | 인바운드                                                | 붙는 곳     |
+| -------------- | ------------------------------------------------------- | ----------- |
+| `bastion-sg` | TCP 22 ← `admin_cidr`                                | bastion     |
+| `web-lb-sg`  | TCP 80 ← 0.0.0.0/0                                     | ALB web-lb  |
+| `web-sg`     | TCP 80 ← web-lb-sg, TCP 22 ← bastion-sg               | web1, web2  |
+| `was-lb-sg`  | TCP 5000 ← web-sg                                      | NLB was-lb  |
+| `was-sg`     | TCP 5000 ← VPC CIDR(10.0.0.0/16), TCP 22 ← bastion-sg | was1, was2  |
+| `mysql-sg`   | TCP 3306 ← was-sg, bastion-sg                          | RDS         |
+| `redis-sg`   | TCP 6379 ← was-sg, bastion-sg                          | ElastiCache |
+
+```hcl
+resource "aws_security_group" "mysql" {
+  name   = "mysql-sg"
+  vpc_id = aws_vpc.mynet.id
+
+  ingress {
+    description     = "MySQL"
+    from_port       = 3306
+    to_port         = 3306
+    protocol        = "tcp"
+    security_groups = [aws_security_group.was.id, aws_security_group.bastion.id]
+  }
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  tags = { Name = "mysql-sg" }
+}
+```
+
+- **was-sg만 VPC CIDR로 연다.** 인스턴스 대상 NLB는 클라이언트 IP를 보존하므로 was 서버에 도착하는 패킷의 출발지가 NLB가 아니라 web 서버 IP이고, NLB 상태 검사는 NLB 노드의 사설 IP에서 오기 때문이다.
+- 테라폼은 AWS가 기본으로 만드는 "전체 허용 egress" 규칙을 지우므로, 모든 그룹에 egress를 명시했다.
+
+#### 6) ec2.tf — bastion과 서버 4대
+
+```hcl
+# 최신 Amazon Linux 2023 AMI(x86_64)
+data "aws_ami" "al2023" {
+  most_recent = true
+  owners      = ["amazon"]
+  filter {
+    name   = "name"
+    values = ["al2023-ami-2023.*-x86_64"]
+  }
+}
+
+locals {
+  servers = {
+    web1 = { subnet = "web-subnet-a", ip = "10.0.10.10", sg = aws_security_group.web.id }
+    web2 = { subnet = "web-subnet-b", ip = "10.0.11.10", sg = aws_security_group.web.id }
+    was1 = { subnet = "was-subnet-a", ip = "10.0.20.10", sg = aws_security_group.was.id }
+    was2 = { subnet = "was-subnet-b", ip = "10.0.21.10", sg = aws_security_group.was.id }
+  }
+}
+
+resource "aws_instance" "bastion" {
+  ami                    = data.aws_ami.al2023.id
+  instance_type          = var.instance_type
+  key_name               = var.key_name
+  subnet_id              = aws_subnet.this["public-subnet-a"].id
+  private_ip             = "10.0.0.10"
+  vpc_security_group_ids = [aws_security_group.bastion.id]
+
+  # 최초 부팅 시 mysql(mariadb105)·redis-cli(redis6) 클라이언트 설치
+  user_data = <<-EOT
+    #!/bin/bash
+    dnf install -y mariadb105 redis6
+  EOT
+
+  tags = { Name = "bastion" }
+}
+
+resource "aws_instance" "server" {
+  for_each = local.servers
+
+  ami                    = data.aws_ami.al2023.id
+  instance_type          = var.instance_type
+  key_name               = var.key_name
+  subnet_id              = aws_subnet.this[each.value.subnet].id   # 프라이빗 → 공인 IP 없음
+  private_ip             = each.value.ip                           # 구성도의 ".10"
+  vpc_security_group_ids = [each.value.sg]
+  tags                   = { Name = each.key }
+
+  # NAT 경로가 생긴 뒤 만들어야 부팅 시 패키지 저장소에 접근할 수 있다
+  depends_on = [aws_route_table_association.private]
+}
+```
+
+- 사설 IP를 각 서브넷의 `.10`으로 고정해 구성도와 맞췄다. 접속은 `내 PC → bastion(공인 IP) → 10.0.x.10` 순서로 한다(5.4.4 3, 5.4.7 1).
+- `most_recent = true`이므로 새 AMI가 나온 뒤 다시 apply하면 인스턴스 **교체**가 계획될 수 있다. plan 결과에서 `must be replaced`를 꼭 확인한다.
+
+#### 7) dns.tf — 내부 DNS `cloud.local`
+
+```hcl
+resource "aws_route53_zone" "private" {
+  name = "cloud.local"
+  vpc {                       # vpc 블록이 있으면 프라이빗 호스팅 영역
+    vpc_id = aws_vpc.mynet.id
+  }
+}
+```
+
+- RDS·ElastiCache·NLB 엔드포인트는 다시 만들 때마다 바뀌는 긴 AWS 주소다. 애플리케이션(app.py, NGINX 설정)은 고정 이름(`db`/`redis`/`was.cloud.local`)만 알고, 실제 주소는 CNAME 레코드가 가리키게 한다.
+- 레코드는 각 리소스 파일(rds.tf, elasticache.tf, was_lb.tf)에서 등록한다.
+
+#### 8) rds.tf — RDS MySQL (5.4.5 1~2)
+
+```hcl
+resource "aws_db_subnet_group" "mysql" {
+  name       = "mysql"
+  subnet_ids = [aws_subnet.this["db-subnet-a"].id, aws_subnet.this["db-subnet-b"].id]
+}
+
+resource "aws_db_instance" "mysql" {
+  identifier        = "mysql"
+  engine            = "mysql"
+  engine_version    = "8.4"
+  instance_class    = var.db_instance_class
+  allocated_storage = 20
+  storage_type      = "gp3"
+  username          = var.db_username      # root
+  password          = var.db_password
+
+  db_subnet_group_name   = aws_db_subnet_group.mysql.name
+  vpc_security_group_ids = [aws_vpc.mynet.default_security_group_id, aws_security_group.mysql.id]
+  publicly_accessible    = false
+  multi_az               = var.db_multi_az
+  availability_zone      = var.db_multi_az ? null : var.azs["a"]   # 단일 AZ면 2a 고정
+
+  backup_retention_period = 1
+  skip_final_snapshot     = true    # 실습용: destroy 시 최종 스냅샷 생략
+  deletion_protection     = false
+  apply_immediately       = true
+}
+
+resource "aws_route53_record" "db" {
+  zone_id = aws_route53_zone.private.zone_id
+  name    = "db.cloud.local"
+  type    = "CNAME"
+  ttl     = 60
+  records = [aws_db_instance.mysql.address]   # address = 포트 없는 호스트 이름
+}
+```
+
+- 콘솔 실습(5.4.5 1)과 같이 식별자 `mysql`, 마스터 사용자 `root`, 보안 그룹 `default`·`mysql-sg`로 만든다.
+- 다중 AZ 장애 조치 시 엔드포인트가 가리키는 IP가 바뀌므로 A 레코드가 아니라 **CNAME**으로 엔드포인트 이름을 가리킨다.
+- 애플리케이션용 DB와 사용자(frodo)는 만들지 않는다. 5.4.5 3을 따라 bastion에서 SQL로 만든다.
+
+#### 9) elasticache.tf — ElastiCache Redis OSS (5.4.6)
+
+```hcl
+resource "aws_elasticache_subnet_group" "redis" {
+  name       = "redis"
+  subnet_ids = [aws_subnet.this["db-subnet-a"].id, aws_subnet.this["db-subnet-b"].id]
+}
+
+resource "aws_elasticache_replication_group" "redis" {
+  replication_group_id = "redis"
+  description          = "session store"
+  engine               = "redis"
+  engine_version       = "7.1"
+  parameter_group_name = "default.redis7"   # 클러스터 모드 비활성화
+  node_type            = var.redis_node_type
+  port                 = 6379
+
+  num_cache_clusters          = 1               # 기본 1 + 복제본 0
+  preferred_cache_cluster_azs = [var.azs["a"]]  # db-subnet-a
+  multi_az_enabled            = false
+  automatic_failover_enabled  = false
+
+  subnet_group_name  = aws_elasticache_subnet_group.redis.name
+  security_group_ids = [aws_vpc.mynet.default_security_group_id, aws_security_group.redis.id]
+
+  snapshot_retention_limit   = 0      # 자동 백업 해제
+  transit_encryption_enabled = true   # TLS → redis-cli --tls 로 접속
+  at_rest_encryption_enabled = true
+  apply_immediately          = true
+}
+
+resource "aws_route53_record" "redis" {
+  zone_id = aws_route53_zone.private.zone_id
+  name    = "redis.cloud.local"
+  type    = "CNAME"
+  ttl     = 60
+  records = [aws_elasticache_replication_group.redis.primary_endpoint_address]
+}
+```
+
+- `aws_elasticache_cluster`가 아니라 **복제 그룹** 리소스를 쓴다. 전송 중 암호화(TLS) 같은 옵션은 복제 그룹에서만 지원되고, 콘솔에서 만드는 Redis OSS 캐시도 내부적으로 복제 그룹이다.
+- 용도는 Flask의 세션 저장소다. 세션을 Redis에 두므로 NLB가 요청을 was1·was2 어느 쪽으로 보내도 로그인이 유지된다(5.4.11에서 확인).
+
+#### 10) was_lb.tf — 내부 NLB (5.4.7 6~7)
+
+```hcl
+resource "aws_lb_target_group" "was" {
+  name        = "was-tg"
+  target_type = "instance"
+  protocol    = "TCP"
+  port        = 5000
+  vpc_id      = aws_vpc.mynet.id
+  health_check {
+    protocol            = "TCP"            # 5000 포트로 TCP 연결이 되면 정상
+    port                = "traffic-port"
+    healthy_threshold   = 5
+    unhealthy_threshold = 2
+    timeout             = 10
+    interval            = 30
+  }
+}
+
+resource "aws_lb_target_group_attachment" "was" {
+  for_each         = toset(["was1", "was2"])
+  target_group_arn = aws_lb_target_group.was.arn
+  target_id        = aws_instance.server[each.key].id
+  port             = 5000
+}
+
+resource "aws_lb" "was" {
+  name               = "was-lb"
+  load_balancer_type = "network"
+  internal           = true
+  subnets            = [aws_subnet.this["was-subnet-a"].id, aws_subnet.this["was-subnet-b"].id]
+  security_groups    = [aws_security_group.was_lb.id]   # NLB 보안 그룹은 생성 시에만 지정 가능
+}
+
+resource "aws_lb_listener" "was" {
+  load_balancer_arn = aws_lb.was.arn
+  protocol          = "TCP"
+  port              = 5000
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.was.arn
+  }
+}
+
+resource "aws_route53_record" "was" {
+  zone_id = aws_route53_zone.private.zone_id
+  name    = "was.cloud.local"
+  type    = "CNAME"
+  ttl     = 60
+  records = [aws_lb.was.dns_name]
+}
+```
+
+- web 계층의 NGINX는 `was.cloud.local:5000` 하나만 바라보고(5.4.8 2-2), NLB가 was1·was2로 분산한다.
+
+#### 11) web_lb.tf — 외부 ALB (5.4.8 3)
+
+```hcl
+resource "aws_lb_target_group" "web" {
+  name        = "web-tg"
+  target_type = "instance"
+  protocol    = "HTTP"
+  port        = 80
+  vpc_id      = aws_vpc.mynet.id
+  health_check {
+    protocol            = "HTTP"
+    path                = "/healthz"
+    port                = "traffic-port"
+    matcher             = "200"
+    healthy_threshold   = 5
+    unhealthy_threshold = 2
+    timeout             = 5
+    interval            = 30
+  }
+}
+
+resource "aws_lb_target_group_attachment" "web" {
+  for_each         = toset(["web1", "web2"])
+  target_group_arn = aws_lb_target_group.web.arn
+  target_id        = aws_instance.server[each.key].id
+  port             = 80
+}
+
+resource "aws_lb" "web" {
+  name               = "web-lb"
+  load_balancer_type = "application"
+  internal           = false
+  subnets            = [aws_subnet.this["public-subnet-a"].id, aws_subnet.this["public-subnet-b"].id]
+  security_groups    = [aws_vpc.mynet.default_security_group_id, aws_security_group.web_lb.id]
+}
+
+resource "aws_lb_listener" "web" {
+  load_balancer_arn = aws_lb.web.arn
+  protocol          = "HTTP"
+  port              = 80
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.web.arn
+  }
+}
+```
+
+- 상태 검사 경로 `/healthz`는 NGINX가 WAS로 프록시해 Flask가 응답한다. 즉 **web·was 두 계층이 모두 동작해야** healthy가 된다.
+- 대상 그룹의 상태 검사 임계값(정상 5회, 비정상 2회, 간격 30초)은 콘솔 기본값과 같게 명시했다.
+- 애플리케이션을 설치하기 전에는 두 대상 그룹 모두 `unhealthy`로 보이는 것이 정상이다. was-tg는 Flask가 5000번 포트로 뜨면, web-tg는 NGINX가 `/healthz`를 WAS로 프록시해 200을 받으면 `healthy`로 바뀐다.
+
+#### 12) outputs.tf — 출력 값
+
+| 출력                                                                              | 내용                                                  | 사용처                                    |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------- |
+| `bastion_public_ip`                                                             | bastion 공인 IP                                       | `ssh -i ~/keys/mykey.pem ec2-user@<IP>` |
+| `server_private_ips`                                                            | `{ web1 = "10.0.10.10", ..., was2 = "10.0.21.10" }` | bastion에서 각 서버 접속                  |
+| `web_lb_dns_name`                                                               | 외부 ALB 주소                                         | 브라우저 접속, 외부 DNS `www` CNAME 값  |
+| `was_lb_dns_name`                                                               | 내부 NLB 주소                                         | `was.cloud.local`이 가리키는 값         |
+| `rds_endpoint`                                                                  | RDS 엔드포인트                                        | `db.cloud.local`이 가리키는 값          |
+| `redis_endpoint`                                                                | Redis 기본 엔드포인트                                 | `redis.cloud.local`이 가리키는 값       |
+| `internal_dns`                                                                  | `db`/`redis`/`was.cloud.local`                  | 애플리케이션 설정                         |
+| `vpc_id`, `public_subnet_ids`, `private_subnet_ids`, `security_group_ids` | 네트워크·보안 그룹 ID                                | 확인용                                    |
+
+```bash
+terraform output                          # 전체
+terraform output -raw bastion_public_ip   # 따옴표 없이 값만 (스크립트에서 사용)
+```
+
+> **비용 주의**: NAT 게이트웨이 2개, ALB·NLB, RDS Multi-AZ, ElastiCache가 시간당 과금된다. 실습이 끝나면 바로 `terraform destroy`로 삭제한다(5.4.12). 비용을 줄이려면 `terraform.tfvars`에 `db_multi_az = false`를 넣는다.
 
 ### 5.4.3 Terraform 환경 설정
 
 ```
 # 1. Terraform 설치
-ubuntu@k8s-worker3:~$ sudo snap install terraform --classic
+# 1.1 MacOS 환경
+# HashiCorp 공식 저장소 추가
+> cd ../5.4
+> brew tap hashicorp/tap
+> brew install hashicorp/tap/terraform
+> terraform version
+Terraform v1.17.2
+on darwin_arm64
++ provider registry.terraform.io/hashicorp/aws v6.73.0
+
+# 1.2 Ubuntu 환경
+> sudo snap install terraform --classic
 Download snap "terraform" (833) from channel "stable"                                                                                              -
 terraform 1.12.2 from Snapcrafters✪ installed
 
-ubuntu@k8s-worker3:~$ terraform -version
-Terraform v1.12.2
-on linux_arm64
+> terraform -version
+> sudo apt update
+> sudo apt install -y unzip curl
 
-Your version of Terraform is out of date! The latest version
-is 1.13.3. You can update by downloading from https://developer.hashicorp.com/terraform/install
-
-# 2. AWS CLI 설치
-sudo apt update
-sudo apt install -y unzip curl
 # curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
-curl "https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip" -o "awscliv2.zip"
-unzip awscliv2.zip
-sudo ./aws/install
-aws –version
-sudo ./aws/install --update
+> curl "https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip" -o "awscliv2.zip"
+> unzip awscliv2.zip
+> sudo ./aws/install
+> aws –version
+> sudo ./aws/install --update
 
-# 3. AWS CLI 설정하기
-# 3-1. User 키 생성
+
+# 2. AWS CLI 설정하기
+# 2.1 User 키 생성
 ```
 
 ![](images/ch05/image4.png)
@@ -379,16 +907,16 @@ sudo ./aws/install --update
 ![](images/ch05/image8.png)
 
 ```
-# 3-2. CLI credential 설정하기
-ubuntu@k8s-worker3:~$ aws configure
+# 2.2 CLI credential 설정하기
+> aws configure
 AWS Access Key ID [****************SXUI]:
 ```
 
 ![](images/ch05/image9.png)
 
 ```
-# 4. SSH 키 페어 생성하기
-# 4-1. AWS 콘솔에서 [EC2 > 네트워크 및 보안 > 키 페어 > 키 페어 생성]를 클릭, 아래와 같이 설정하여 생성한다.
+# 3. SSH 키 페어 생성하기
+# 3.1 AWS 콘솔에서 [EC2 > 네트워크 및 보안 > 키 페어 > 키 페어 생성]를 클릭, 아래와 같이 설정하여 생성한다.
 # - 이름: mykey
 # - 키 페어 유형: RSA
 # - 프라이빗 키 파일 형식: .pem
@@ -397,59 +925,64 @@ AWS Access Key ID [****************SXUI]:
 ![](images/ch05/image10.png)
 
 ```
-# 4-2. 다운로드 받은 mykey.pem 파일을 ~/keys 디렉토리에 복사한다.
-ubuntu@k8s-worker3:~$ ls ~/keys
-mykey.pem 
+# 3.2 다운로드 받은 mykey.pem 파일을 ~/keys 디렉토리에 복사한다.
+> mkdir -p ~/keys
+> ls ~/keys
+mykey.pem
 ```
 
 ### 5.4.4 Terraform 실행
 
 ```
 # 1. 실행
-ubuntu@k8s-worker3:~/dev/workspace/tf $ cd ~/dev/workspace/tf/ch05/5.4
-
-ubuntu@k8s-worker3:~/dev/workspace/tf/ch05/5.4 $ cp terraform.tfvars.example terraform.tfvars
+> cd ch05/5.4
+> curl -s https://checkip.amazonaws.com
+58.235.174.52
+> cp terraform.tfvars.example terraform.tfvars
 # admin_cidr, db_password 수정
 key_name    = "mykey"
-admin_cidr  = "220.94.240.147/32"  # curl -s https://checkip.amazonaws.com 결과/32
-db_password = "rootroot"           # 실습용 RDS 마스터 암호 (8자 이상)
+admin_cidr  = "58.235.174.52/32"  # curl -s https://checkip.amazonaws.com 결과/32
+db_password = "rootroot"         # 실습용 RDS 마스터 암호 (8자 이상)
 
 # 비용을 줄이려면
 db_multi_az = false
 
-ubuntu@k8s-worker3:~/dev/workspace/tf/ch05/5.4 $ terraform init
-ubuntu@k8s-worker3:~/dev/workspace/tf/ch05/5.4 $ terraform plan
-ubuntu@k8s-worker3:~/dev/workspace/tf/ch05/5.4 $ terraform apply -auto-approve
+> terraform init
+> terraform plan
+> terraform apply -auto-approve
+...
+Apply complete! Resources: 55 added, 0 changed, 0 destroyed.
 
-ubuntu@k8s-worker3:~/dev/workspace/tf/ch05/5.4 $ terraform output
-bastion_public_ip = "3.39.224.249"
+Outputs:
+
+bastion_public_ip = "3.38.212.1"
 internal_dns = {
   "db" = "db.cloud.local"
   "redis" = "redis.cloud.local"
   "was" = "was.cloud.local"
 }
 private_subnet_ids = [
-  "subnet-0f6f4f5a9a1535736",
-  "subnet-0ba5d627fa8891736",
-  "subnet-0b2312a98a80a63e1",
-  "subnet-008eaa6b29193c45b",
-  "subnet-061bd0945c75f682c",
-  "subnet-05267d484af6e1022",
+  "subnet-0a4357724fe2b5428",
+  "subnet-0b64bb895fb3d45d5",
+  "subnet-02e9d5c8345f0364e",
+  "subnet-0ea08481e71d70a80",
+  "subnet-010e3968b6b0f493e",
+  "subnet-0fcdd74e15cbaa36a",
 ]
 public_subnet_ids = [
-  "subnet-0245cbaea72cbd3a0",
-  "subnet-060cb5d8eb5f35023",
+  "subnet-0733bae7c2a874cac",
+  "subnet-00af7f0b1d02a3f59",
 ]
 rds_endpoint = "mysql.cj060igks4xp.ap-northeast-2.rds.amazonaws.com"
 redis_endpoint = "master.redis.7fv9ao.apn2.cache.amazonaws.com"
 security_group_ids = {
-  "bastion" = "sg-0be38a34ee37e0252"
-  "mysql" = "sg-0c4c97349b9973170"
-  "redis" = "sg-0ffa9398b7ee66e00"
-  "was" = "sg-0bf70e719c787f02f"
-  "was_lb" = "sg-0208fac2e175911db"
-  "web" = "sg-0173cba7ba560bd83"
-  "web_lb" = "sg-0415958c374ff2b29"
+  "bastion" = "sg-04f2f646eaee8034a"
+  "mysql" = "sg-0cd7f1952fa07aef1"
+  "redis" = "sg-01b12f484614d7259"
+  "was" = "sg-080415a50e1fcac5e"
+  "was_lb" = "sg-04d64ee7fe7edbee6"
+  "web" = "sg-0f7c808f4d1e49f99"
+  "web_lb" = "sg-0d987363c67e9452c"
 }
 server_private_ips = {
   "was1" = "10.0.20.10"
@@ -457,9 +990,11 @@ server_private_ips = {
   "web1" = "10.0.10.10"
   "web2" = "10.0.11.10"
 }
-vpc_id = "vpc-04f0c84d5e1222767"
-was_lb_dns_name = "was-lb-0055959e3c7fd08d.elb.ap-northeast-2.amazonaws.com"
-web_lb_dns_name = "web-lb-1929658718.ap-northeast-2.elb.amazonaws.com"
+vpc_id = "vpc-0fce745dbb054774e"
+was_lb_dns_name = "was-lb-e439e7baa6b06049.elb.ap-northeast-2.amazonaws.com"
+web_lb_dns_name = "web-lb-764780384.ap-northeast-2.elb.amazonaws.com"
+
+> terraform output
 
 # 2. 생성 확인
 ```
@@ -468,12 +1003,12 @@ web_lb_dns_name = "web-lb-1929658718.ap-northeast-2.elb.amazonaws.com"
 
 ```
 # 3. bastion ssh 접속 테스트
-ubuntu@k8s-worker3:~/dev/workspace/tf/ch05/5.4$ ssh -i ~/keys/mykey.pem ec2-user@$(terraform output -raw bastion_public_ip)
-The authenticity of host '3.39.224.249 (3.39.224.249)' can't be established.
-ED25519 key fingerprint is SHA256:eOd5uxdVzyTHEahq+Ajxoj+gyHlnmdOX8XSUZ8zeHBc.
+> ssh -i ~/keys/mykey.pem ec2-user@$(terraform output -raw bastion_public_ip)
+The authenticity of host '3.38.212.1 (3.38.212.1)' can't be established.
+ED25519 key fingerprint is SHA256:VcWkmoWL3DFUZ/CgyOEy9d+BwTG+4TCria9wkflivGc.
 This key is not known by any other names.
 Are you sure you want to continue connecting (yes/no/[fingerprint])? yes
-Warning: Permanently added '3.39.224.249' (ED25519) to the list of known hosts.
+Warning: Permanently added '3.38.212.1' (ED25519) to the list of known hosts.
    ,     #_
    ~\_  ####_        Amazon Linux 2023
   ~~  \_#####\
@@ -487,7 +1022,9 @@ Warning: Permanently added '3.39.224.249' (ED25519) to the list of known hosts.
 [ec2-user@ip-10-0-0-10 ~]$
 ```
 
-### 5.4.5 RDS 구성하기
+### 5.4.5 RDS 구성하기 
+
+#### 1) 수작업으로 생성하기 (생략)
 
 ```
 #################
@@ -550,22 +1087,24 @@ Warning: Permanently added '3.39.224.249' (ED25519) to the list of known hosts.
 
 ![](images/ch05/image22.png)
 
+#### 2) 수작업으로 설정하기
+
 ```
 ######################
-# 3. Database 구성하기
-# 3-1. Bastion에 접속하기
-max@MacBookPro ~/> chmod 400 ~/keys/mykey.pem
-max@MacBookPro ~/> ls -al ~/keys
+# 1. Bastion에 접속하기
+> chmod 400 ~/keys/mykey.pem
+> ls -al ~/keys
 total 8
 drwxr-xr-x   3 iwon-yong  staff    96 11 20 14:01 .
 drwxr-x---+ 50 iwon-yong  staff  1600 11 21 13:37 ..
 -r--------@  1 iwon-yong  staff  1674 11 20 13:59 mykey.pem 
 
 # 방법1
-@MacBookPro ~/> ssh -i ~/keys/mykey.pem ec2-user@$(terraform output -raw bastion_public_ip)
+cd ~/dev/workspace/tf/ch05/5.4
+> ssh -i ~/keys/mykey.pem ec2-user@$(terraform output -raw bastion_public_ip)
 
 # 방법2
-max@MacBookPro ~/> vi ~/.ssh/config
+> vi ~/.ssh/config
 # terraform 예제 5.4
 Host bastion
     HostName 3.36.108.174
@@ -579,8 +1118,8 @@ Host web-a
     ProxyJump bastion
     ForwardAgent yes
 
-# ssh -i ~/keys/mykey.pem ec2-user@3.36.108.174
-max@MacBookPro ~/> ssh bastion
+> ssh -i ~/keys/mykey.pem ec2-user@3.36.108.174
+> ssh bastion
    ,     #_
    ~\_  ####_        Amazon Linux 2023
   ~~  \_#####\
@@ -591,6 +1130,9 @@ max@MacBookPro ~/> ssh bastion
       ~~._.   _/
          _/ _/
        _/m/'
+
+
+# 2. Bastion에서 DB 설정하기
 [ec2-user@ip-10-0-0-10 ~]$ mysql -h db.cloud.local -u root -p
 Enter password: rootroot
 Welcome to the MariaDB monitor.  Commands end with ; or \g.
@@ -603,11 +1145,11 @@ Type 'help;' or '\h' for help. Type '\c' to clear the current input statement.
 
 MySQL [(none)]> 
 
-# 3-2. Database 생성
+# Database 생성
 MySQL [(none)]> CREATE DATABASE frodo CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 Query OK, 1 row affected (0.014 sec)
 
-# 3-3. User 생성 및 권한 부여
+# User 생성 및 권한 부여
 MySQL [(none)]> CREATE USER 'frodo'@'%' IDENTIFIED BY 'Frodo5020!!';
 Query OK, 0 rows affected (0.012 sec)
 
@@ -628,7 +1170,7 @@ Copyright (c) 2000, 2018, Oracle, MariaDB Corporation Ab and others.
 
 Type 'help;' or '\h' for help. Type '\c' to clear the current input statement.
 
-# 3-4. Table 생성
+# Table 생성
 MySQL [(none)]> show databases;
 +--------------------+
 | Database           |
@@ -663,7 +1205,7 @@ MySQL [frodo]> exit
 Bye
 ```
 
-### 5.4.6 Amazon ElastiCache 설정하기
+### 5.4.6 Amazon ElastiCache 설정하기 (생략)
 
 - Amazon ElastiCache는 AWS에서 제공하는 완전 관리형 인메모리 캐시(In-Memory Cache) 서비스이다. 애플리케이션에서 자주 사용하는 데이터를 메모리(RAM)에 저장하여 데이터베이스 접근 횟수를 줄이고, 서비스의 응답 속도와 처리 성능을 향상시키는 역할을 한다. 쉽게 말하면, 데이터베이스에 매번 접근하지 않고 자주 사용하는 데이터를 빠른 메모리에 임시 저장해 두는 서비스이다.
 
@@ -767,12 +1309,12 @@ Bye
 ```
 # 1. was1(10.0.20.10) 서버 접속하기
 # 오랜된 키를 지우고 접속한다. (terraform으로 다시 설치한 경우)
-ssh-keygen -f ~/.ssh/known_hosts -R 10.0.20.10
+> ssh-keygen -f ~/.ssh/known_hosts -R 10.0.20.10
 
 # 방법1: 내 PC에서 ProxyJump로 한 번에 접속
-eval $(ssh-agent)
-ssh-add ~/keys/mykey.pem
-ssh -J ec2-user@$(terraform output -raw bastion_public_ip) ec2-user@10.0.20.10
+> eval $(ssh-agent)
+> ssh-add ~/keys/mykey.pem
+> ssh -J ec2-user@$(terraform output -raw bastion_public_ip) ec2-user@10.0.20.10
 
 # 방법2: ~/.ssh/config 등록 (반복 접속에 권장)
 Host bastion
@@ -787,12 +1329,12 @@ Host was1
     ProxyJump bastion
 
 # 2. 필요 항목 설치
-# 2-1. pip 설치
-sudo dnf install -y python3-pip
+# pip 설치
+> sudo dnf install -y python3-pip
 
-# 2-2. 시스템 패키지 설치 (mysqlclient 빌드 필수)
+# 시스템 패키지 설치 (mysqlclient 빌드 필수)
 # 아래와 같이 MariaDB 공식 저장소를 등록한다.
-sudo tee /etc/yum.repos.d/MariaDB.repo > /dev/null << 'EOF'
+> sudo tee /etc/yum.repos.d/MariaDB.repo > /dev/null << 'EOF'
 [mariadb]
 name=MariaDB
 baseurl=https://rpm.mariadb.org/10.11/rhel/9/x86_64
@@ -801,40 +1343,40 @@ gpgcheck=1
 enabled=1
 EOF
 
-# 2-3. 저장소 캐시 초기화 및 업데이트
-sudo dnf clean all
+# 저장소 캐시 초기화 및 업데이트
+> sudo dnf clean all
 sudo dnf makecache
 
-# 2-4. MariaDB 개발 패키지 설치
-sudo dnf install MariaDB-devel -y
+# MariaDB 개발 패키지 설치
+> sudo dnf install MariaDB-devel -y
 
-# 2-5. 기타 개발 도구 설치
-sudo dnf groupinstall "Development Tools" -y
+# 기타 개발 도구 설치
+> sudo dnf groupinstall "Development Tools" -y
 sudo dnf install gcc python3-devel -y
 sudo dnf install openssl-devel -y
 sudo dnf install -y mariadb-connector-c-devel pkgconf-pkg-config
 sudo dnf install -y gcc python3-devel openssl-devel zlib zlib-devel 
 sudo dnf install -y mariadb-connector-c
 
-# 2-6. Python 패키지 설치
-pip install Flask Flask-WTF Flask-Login Flask-MySQLdb mysqlclient Flask-Session Werkzeug redis
+# Python 패키지 설치
+> pip install Flask Flask-WTF Flask-Login Flask-MySQLdb mysqlclient Flask-Session Werkzeug redis
 
 # 3. 코드 구성
-# 3-1. git 설치
-sudo dnf install git -y
+# git 설치
+> sudo dnf install git -y
 
-# 3-2. 코드 clone
-mkdir -p ~/app/ && cd $_
+# 코드 clone
+> mkdir -p ~/app/ && cd $_
 git clone https://github.com/frodo5020/mywas2.git
 cd mywas2
 
-# 3-3. 코드 실행
-python3 app.py
+# 코드 실행
+> python3 app.py
 Press CTRL+C to quit
 
-# 3-4. 테스트
+# 테스트
 # bastion에서 접속해 본다.
-ssh -i ~/keys/mykey.pem ec2-user@$(terraform output -raw bastion_public_ip)
+> ssh -i ~/keys/mykey.pem ec2-user@$(terraform output -raw bastion_public_ip)
 
 [ec2-user@ip-10-0-0-10 ~]$ curl http://10.0.20.10:5000
 <!doctype html>
@@ -844,8 +1386,8 @@ ssh -i ~/keys/mykey.pem ec2-user@$(terraform output -raw bastion_public_ip)
 <p>You should be redirected automatically to the target URL: <a href="/login">/login</a>. If not, click the link.
 
 # 4. Application Systemd에 등록하기
-# 4-1. systemd 서비스 파일 생성
-sudo tee /etc/systemd/system/mywas.service > /dev/null <<EOF
+# systemd 서비스 파일 생성
+> sudo tee /etc/systemd/system/mywas.service > /dev/null <<EOF
 [Unit]
 Description=Flask Web App
 After=network.target
@@ -860,8 +1402,8 @@ Restart=always
 WantedBy=multi-user.target
 EOF
 
-# 4-2. 서비스 등록 및 실행
-sudo systemctl daemon-reload
+# 서비스 등록 및 실행
+> sudo systemctl daemon-reload
 sudo systemctl enable mywas
 sudo systemctl start mywas
 
@@ -869,7 +1411,7 @@ sudo systemctl start mywas
 # was2(10.0.21.10)에 접속해서 같은 방법으로 설정한다.
 
 # 6. LoadBalancer 구성하기
-# 6-1. 대상 그룹 생성하기
+# 대상 그룹 생성하기
 # AWS 콘솔에서 [EC2 > 로드밸런싱 > 대상 그룹 > 대상 그룹 생성]을 클릭한다.
 # - 대상 유형: 인스턴스
 # - 대상 그룹 이름: was-tg
@@ -956,14 +1498,15 @@ sudo systemctl start mywas
 ```
 # 1. web에 접속하기
 # web1 ec2(10.0.10.10), web2 ec2(10.0.11.10)으로 접속한다. 그리고 아래 작업은 두 서버에서 모두 진행한다.
+> ssh -J ec2-user@$(terraform output -raw bastion_public_ip) ec2-user@10.0.10.10
 
 # 2. NGINX 구성하기
-# 2-1. NGINX 설치
-sudo dnf install -y nginx
+# NGINX 설치
+> sudo dnf install -y nginx
 sudo systemctl enable nginx --now
 
-# 2-2. NGINX 설정 파일 구성하기
-sudo tee /etc/nginx/conf.d/lb.conf > /dev/null <<EOF
+# NGINX 설정 파일 구성하기
+> sudo tee /etc/nginx/conf.d/lb.conf > /dev/null <<EOF
 upstream backend_servers {
     server was.cloud.local:5000;
 }
@@ -981,14 +1524,14 @@ server {
 EOF
 
 # NGINX 재 시작
-sudo systemctl restart nginx
+> sudo systemctl restart nginx
 
 # SELinux 보안 정책 수정
-sudo setenforce 0 
+> sudo setenforce 0 
 sudo sed -i 's/^SELINUX=.*/SELINUX=disabled/' /etc/selinux/config
 
 # 3. 로드 밸런서 구성하기
-# 3-1. 대상 그룹 생성하기
+# 3.1 대상 그룹 생성하기
 # AWS 콘솔에서 [EC2 > 로드 밸런싱 > 대상 그룹 > 대상 그룹 생성]을 클릭한다.
 # - 대상 유형: 인스턴스
 # - 대상 그룹 이름: web-tg
@@ -1060,6 +1603,10 @@ sudo sed -i 's/^SELINUX=.*/SELINUX=disabled/' /etc/selinux/config
 
 ![](images/ch05/image58.png)
 
+[http://web-lb-764780384.ap-northeast-2.elb.amazonaws.com](http://web-lb-764780384.ap-northeast-2.elb.amazonaws.com/login) (o)
+
+https://web-lb-764780384.ap-northeast-2.elb.amazonaws.com (x)
+
 ![](images/ch05/image59.png)
 
 ### 5.4.9 Data Migration
@@ -1102,8 +1649,6 @@ select * from users;
 ![](images/ch05/image61.png)
 
 ### 5.4.10 외부 DNS 등록하기
-
-00
 
 ```
 # 1. 도메인 가입하기
@@ -1153,6 +1698,15 @@ SCAN 0 MATCH session:*
 ```
 
 ### 5.4.12 삭제
+
+#### 1) Terraform으로 삭제
+
+```Shell
+> cd ch05/5.4
+> terraform destroy -auto-approve
+```
+
+#### 2) 수작업으로 삭제 (생략)
 
 ```
 # 1. 로드 밸런서 삭제
@@ -1408,7 +1962,7 @@ VPC(`mynet`), 서브넷, 보안 그룹, Route 53 프라이빗 영역(`cloud.loca
 | stg  | stg                                 | `tf-deployer-stg`  | `tf-boundary-stg`  | `ch05/5.6/stg/terraform.tfstate`  |
 | prod | prod                                | `tf-deployer-prod` | `tf-boundary-prod` | `ch05/5.6/prod/terraform.tfstate` |
 
-#### (1) 구조
+#### 1) 구조
 
 ```
 dev   ──AssumeRole──▶ tf-deployer-dev ──terraform apply──▶ 5.6 (env=dev)
@@ -1430,7 +1984,7 @@ dev   ──AssumeRole──▶ tf-deployer-dev ──terraform apply──▶ 5
 
 **권한 경계를 쓰는 이유**: 배포 역할은 5.6의 EKS·노드·bastion 역할을 만들어야 하므로 IAM 역할 생성 권한이 필요하다. 제한이 없으면 관리자 권한을 가진 `dev-x` 역할을 만들어 EC2에 붙이는 방식으로 배포 역할 자신보다 큰 권한을 얻을 수 있다. 그래서 역할은 `tf-boundary-<env>`를 붙일 때만 만들 수 있게 하고, 경계를 떼어 내는 동작(`DeleteRolePermissionsBoundary`)은 막았다.
 
-#### (2) 어느 워크스페이스에서 만드나
+#### 2) 어느 워크스페이스에서 만드나
 
 사용자·역할·State 버킷은 계정에 하나씩만 있어야 한다. 그래서 **`env`가 `deployers_env`(기본 `dev`)와 같은 워크스페이스에서만** 세 환경 것을 한꺼번에 만든다. stg·prod 워크스페이스에서는 아무것도 만들지 않고, 관련 출력은 비어 있다.
 
@@ -1445,7 +1999,7 @@ dev   ──AssumeRole──▶ tf-deployer-dev ──terraform apply──▶ 5
 
 이 리소스는 별칭 프로바이더 `aws.account`로 만든다(versions.tf). 기본 프로바이더로 만들면 `Environment = dev` 태그가 붙어, stg·prod 배포 역할이 가드레일(Deny)에 막혀 State 버킷과 권한 경계를 읽지 못한다.
 
-#### (3) 관리자: 사용자·역할 만들기
+#### 3) 관리자: 사용자·역할 만들기
 
 따로 실행하는 명령은 없다. [5.6.4 실행](#564-실행)에서 dev 워크스페이스를 apply하면 인프라와 함께 만들어진다. dev 워크스페이스는 IAM 사용자 생성을 포함하므로 **관리자 자격 증명**으로 apply한다(처음에는 계정의 기존 관리자, 이후에는 사용자 `dev`도 가능). `tf-deployer-dev` 역할에는 `iam:CreateUser` 권한이 없다.
 
@@ -1461,7 +2015,7 @@ terraform output deployers   # 환경별 사용자·배포 역할·권한 경계
 aws iam create-access-key --user-name dev   # stg, prod도 같은 방법으로
 ```
 
-#### (4) 사용자: AWS CLI 프로필과 권한
+#### 4) 사용자: AWS CLI 프로필과 권한
 
 사용자는 두 가지 프로필을 쓴다. 사용자 자격 증명으로 직접 작업하는 **사용자 프로필**과, 배포 역할을 맡는 **배포 역할 프로필**이다.
 
@@ -1509,7 +2063,7 @@ environments = {
 - (1) 구조의 제한은 **배포 역할에만** 적용된다. `--profile dev`로 작업하면 stg·prod 리소스와 deployers.tf가 만든 사용자·역할·State 버킷도 변경할 수 있다. 제한된 권한으로 작업하려면 `--profile dev-deployer`를 쓴다.
 - stg·prod 사용자는 관리자 권한이 없으므로 사용자 프로필로는 배포 역할을 맡는 일만 할 수 있다. 작업은 `<env>-deployer` 프로필로 한다.
 
-#### (5) 콘솔 로그인 (실습용)
+#### 5) 콘솔 로그인 (실습용)
 
 관리자가 dev 워크스페이스에서 다음을 확인해 사용자에게 전달한다. 초기 암호는 `sensitive` 출력이라 `-json`을 붙여야 보인다.
 
@@ -1538,7 +2092,7 @@ terraform output console_switch_role_urls
 
 > **주의**: 초기 암호는 State(`terraform.tfstate.d/dev/terraform.tfstate`)에 평문으로 남는다. 사용자가 암호를 바꾸면 `initial_passwords` 값으로는 더 이상 로그인할 수 없다(테라폼은 변경을 감지하지 않는다). 암호를 잊으면 관리자가 `terraform apply -replace='aws_iam_user_login_profile.this["dev"]'`로 새 초기 암호를 만든다.
 
-#### (6) 확인: 다른 환경은 막힌다
+#### 6) 확인: 다른 환경은 막힌다
 
 ```bash
 # 사용자 stg가 prod 역할을 맡으려 하면 AccessDenied
@@ -1548,7 +2102,7 @@ aws sts assume-role --role-arn arn:aws:iam::<계정 ID>:role/tf-deployer-prod --
 aws eks describe-cluster --name dev-myeks --profile stg-deployer
 ```
 
-#### (7) prod에 MFA 요구하기
+#### 7) prod에 MFA 요구하기
 
 `terraform.tfvars`:
 
@@ -1562,7 +2116,7 @@ environments = {
 
 관리자가 사용자 prod에게 가상 MFA 장치를 등록해 준다. 그다음 사용자 prod의 `[profile prod-deployer]`에 `mfa_serial = arn:aws:iam::<계정 ID>:mfa/<장치 이름>`을 추가하면 실행할 때 MFA 코드를 묻는다.
 
-#### (8) 현재 코드에서 배포 역할로 5.6을 apply할 때의 제약
+#### 8) 현재 코드에서 배포 역할로 5.6을 apply할 때의 제약
 
 지금 5.6은 관리자 자격 증명 + 로컬 State(워크스페이스)로 실행하는 구성이다. 배포 역할 `tf-deployer-<env>`로 직접 apply하려면 다음이 더 필요하다.
 
@@ -1570,20 +2124,20 @@ environments = {
 - 배포 역할 정책에 ECR 권한(`ecr:*`, 리전 조건)을 추가한다(ecr.tf).
 - State를 S3 백엔드(`tfstate-<계정 ID>-<리전>`, 키 `ch05/5.6/<env>/terraform.tfstate`)로 옮긴다. 배포 역할은 로컬 State 대신 자기 환경 키에만 접근할 수 있다.
 
-#### (9) 한계: 한 계정 안에서 나누는 방식
+#### 9) 한계: 한 계정 안에서 나누는 방식
 
 - 태그 가드레일은 **`Environment` 태그가 붙은 리소스만** 보호한다. EKS가 대신 만드는 리소스(노드 그룹의 ASG, ENI, 클러스터 보안 그룹)처럼 태그가 없는 리소스는 다른 환경 사용자도 변경할 수 있다.
 - `ec2:Describe*` 같은 조회 API는 리소스 단위로 제한할 수 없어 다른 환경 리소스 목록이 보인다.
 - 서비스 할당량(VPC 5개, EIP 5개 등)을 세 환경이 함께 쓴다. 세 환경을 동시에 띄우면 NAT용 EIP 6개가 필요해 기본 할당량(5개)을 넘는다.
 - 환경을 완전히 격리하려면 AWS Organizations로 **환경별 계정**을 두고, 각 계정에 배포 역할을 만드는 방식이 표준이다.
 
-#### (10) 삭제할 때
+#### 10) 삭제할 때
 
 dev 워크스페이스를 `terraform destroy`하면 사용자·역할·State 버킷도 함께 지워진다. stg·prod 환경을 먼저 destroy한다. State 버킷에 객체(버전 포함)가 남아 있으면 버킷 삭제가 실패한다.
 
 ### 5.6.4 실행
 
-##### (1) 사전 준비
+##### 1) 사전 준비
 
 5.6을 apply하기 전에 실습 PC와 AWS 계정에 다음을 준비한다. 처음 한 번만 하면 되고, ⑦의 스크립트로 한 번에 점검할 수 있다.
 
@@ -1725,7 +2279,7 @@ scripts/check-prereqs.sh
 | `admin_cidr ... 현재 공인 IP ...`     | ⑤ `admin_cidr`를 현재 IP/32로 고친다                     |
 | `인증 없이 접근 불가`                 | ⑥ 저장소 주소·브랜치 확인, 비공개 저장소면 자격 증명 등록 |
 
-##### (2) 실행
+##### 2) 실행
 
 ```bash
 > cd ch05/5.6
@@ -1829,7 +2383,7 @@ curl -s $(terraform output -raw web_url)/healthz      # OK
 
 앱은 `terraform apply` 없이 **gitops/를 고쳐 Git에 push**하면 바뀐다. Argo CD가 최대 `argocd_reconciliation_seconds`(120초) 안에 변경을 감지해 반영한다. 이 장은 애플리케이션 개발자가 따르는 설정과 개발 절차다.
 
-#### 역할 분담
+#### 1) 역할 분담
 
 | 담당                | 다루는 것                                                           | 반영 방법                            |
 | ------------------- | ------------------------------------------------------------------- | ------------------------------------ |
@@ -1839,7 +2393,7 @@ curl -s $(terraform output -raw web_url)/healthz      # OK
 
 앱 개발자는 `*.tf`와 `terraform apply`를 쓰지 않는다. 배포 수단은 **Git**과 **ECR** 두 가지다.
 
-#### 처음 한 번 하는 설정
+#### 2) 처음 한 번 하는 설정
 
 **개발자 PC**
 
@@ -1926,7 +2480,7 @@ curl -s $(terraform output -raw web_url)/healthz      # OK
 3. **EKS 조회 권한**(상태 확인용): 지금 코드에서는 클러스터를 만든 주체와 bastion만 클러스터에 접근할 수 있다. 개발자도 보려면 eks.tf에 개발자용 `aws_eks_access_entry`를 추가하고 `AmazonEKSViewPolicy`(읽기 전용)를 연결한다. 쓰기 권한은 주지 않는다. 클러스터 변경은 Git으로만 한다.
 4. **Argo CD UI 접속**(선택): admin 계정을 공유하기보다 읽기 전용 계정을 따로 만든다.
 
-#### 변경 종류별 절차
+#### 3) 변경 종류별 절차
 
 | 변경 내용                               | 고치는 파일                                                     | 이미지 빌드 | 태그 올리기                                           |
 | --------------------------------------- | --------------------------------------------------------------- | ----------- | ----------------------------------------------------- |
@@ -1945,7 +2499,7 @@ kubectl -n argocd get application -w               # OutOfSync → Synced
 kubectl get pods -l app=web -o wide
 ```
 
-#### 앱 코드 변경 배포 (예: was 1.0.0 → 1.0.1)
+#### 4) 앱 코드 변경 배포 (예: was 1.0.0 → 1.0.1)
 
 ```bash
 cd ch05/5.6
@@ -1998,7 +2552,7 @@ curl -s $(terraform output -raw web_url)/healthz   # OK
 git revert <커밋> && git push      # 태그가 1.0.0으로 돌아가고 Argo CD가 다시 배포
 ```
 
-#### GitOps 주의할 점
+#### 5) GitOps 주의할 점
 
 - **이미지를 먼저 push하고, 그다음 git push한다.** 순서가 바뀌면 새 파드가 `ImagePullBackOff`가 된다. 기존 파드는 계속 동작하므로 서비스는 멈추지 않지만 배포가 멈춘다.
 - **태그는 매번 새로 쓴다.** ECR이 `IMMUTABLE`이라 같은 태그로는 push되지 않는다. 스크립트는 이 경우 건너뛰기만 하므로, 코드를 바꿨는데 배포되지 않으면 태그를 올렸는지 먼저 확인한다.
@@ -2011,7 +2565,7 @@ git revert <커밋> && git push      # 태그가 1.0.0으로 돌아가고 Argo C
 - **apply 완료 시점**: 테라폼은 Application 생성까지만 기다린다. web·was 파드가 Ready가 되는지는 `kubectl -n argocd get application`으로 확인한다.
 - **삭제**: Application에 finalizer를 두지 않아 `terraform destroy`가 Argo CD 때문에 멈추지 않는다. Argo CD가 만든 리소스는 클러스터와 함께 삭제되고 AWS 리소스를 만들지 않으므로 남는 것이 없다. ECR 리포지토리는 `force_delete`로 이미지가 있어도 함께 지워진다.
 
-#### 환경별 순차 배포 (개선안)
+#### 6) 환경별 순차 배포 (개선안)
 
 dev에서 확인한 뒤 stg, prod로 넘기려면 gitops/를 kustomize overlay로 나눈다(이 실습 코드에는 아직 반영하지 않았다).
 
