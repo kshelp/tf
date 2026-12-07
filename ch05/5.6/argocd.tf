@@ -2,14 +2,15 @@
 # argocd.tf — Argo CD 설치와 GitOps 애플리케이션 (helm 프로바이더, versions.tf)
 # -----------------------------------------------------------------------------
 # 구성도 images/architecture-eks-argocd.png
-#   Developer ──git push──▶ Git Repository (k8s manifests = gitops/)
+#   Developer ──git push──▶ tf-apps 저장소 (k8s manifests = gitops/, 이미지 소스 = app/)
 #   ① Argo CD가 Git 저장소를 NAT 게이트웨이를 거쳐 pull 한다(변경 감시).
 #   ② 변경 사항을 클러스터의 web / was 워크로드에 자동 동기화한다(양쪽 AZ 모두).
 #   ③ web·was 파드의 이미지는 노드가 ECR(<env>-web, <env>-was)에서 pull 한다(ecr.tf).
 #
 # 테라폼과 Argo CD의 역할 분담 (같은 리소스를 두 도구가 함께 관리하지 않는다)
 #   테라폼  : 인프라(VPC, EKS, RDS, ElastiCache, LB, Route 53) + Argo CD 설치·Application + db-init(db_init.tf)
-#   Argo CD : 앱(web·was Deployment / Service, NGINX ConfigMap) ← gitops/ 디렉터리
+#   Argo CD : 앱(web·was Deployment / Service, NGINX ConfigMap) ← tf-apps 저장소의 gitops/
+#   tf-apps GitHub Actions : web·was 이미지 빌드·ECR push (테라폼은 이미지를 만들지 않는다)
 #
 # 배치: Argo CD 파드는 모두 was-subnet-a(ap-northeast-2a)의 was 노드에 둔다(구성도의 was-a 서브넷 위치).
 #       Git 저장소 접근은 노드의 기본 경로(프라이빗 서브넷 → NAT 게이트웨이 → IGW)를 그대로 쓰므로
@@ -83,7 +84,7 @@ resource "helm_release" "argocd_apps" {
         namespace = local.argocd_namespace
         project   = "default"
 
-        # ① Git 저장소의 gitops/ 디렉터리(kustomization.yaml)를 기준으로 삼는다.
+        # ① tf-apps 저장소의 gitops/ 디렉터리(kustomization.yaml)를 기준으로 삼는다.
         source = {
           repoURL        = var.gitops_repo_url
           targetRevision = var.gitops_repo_revision
@@ -135,6 +136,5 @@ resource "helm_release" "argocd_apps" {
     aws_route53_record.redis,  # was: redis.cloud.local
     aws_route53_record.was,    # web(NGINX): was.cloud.local (이름을 못 찾으면 NGINX 기동 실패)
     aws_lb_listener.was,
-    terraform_data.image_push, # web·was 이미지가 ECR에 있어야 파드가 뜬다
   ]
 }

@@ -109,7 +109,7 @@ variable "node_groups" {
 # 서비스(NodePort) 포트: 로드 밸런서 대상 그룹이 노드의 이 포트로 보낸다.
 # 쿠버네티스 NodePort 허용 범위(기본 30000~32767) 안의 값이어야 한다.
 # 같은 값이 security.tf(인바운드 규칙), web_lb.tf/was_lb.tf(대상 그룹 포트)에 쓰이고,
-# argocd.tf가 Argo CD Application의 kustomize 패치로 gitops/의 Service nodePort를 이 값으로 덮어쓴다.
+# argocd.tf가 Argo CD Application의 kustomize 패치로 tf-apps gitops/의 Service nodePort를 이 값으로 덮어쓴다.
 variable "web_node_port" {
   type    = number
   default = 30080 # ALB(web-tg) → web 노드 :30080 → NGINX 파드 :80
@@ -121,7 +121,7 @@ variable "was_node_port" {
 }
 
 # ---------- 애플리케이션 ----------
-# WAS(Flask) 소스 저장소·커밋, 컨테이너 이미지 등 앱 설정은 gitops/ 매니페스트에서 관리한다(Argo CD).
+# WAS(Flask) 소스 저장소·커밋, 컨테이너 이미지 등 앱 설정은 tf-apps 저장소에서 관리한다(Argo CD).
 
 # db_init.tf의 db-init Job이 이 암호로 MySQL 사용자 frodo를 만든다.
 # sensitive = true 이면 plan/apply 출력에 값이 (sensitive value)로 가려진다(State에는 평문으로 저장됨).
@@ -185,12 +185,12 @@ variable "argocd_reconciliation_seconds" {
   default     = 120
 }
 
-# Argo CD가 web·was 앱을 가져오는 Git 저장소. gitops/ 디렉터리를 이 저장소에 push해 두어야 한다.
+# Argo CD가 web·was 앱을 가져오는 Git 저장소(tf-apps). 앱 매니페스트와 이미지 소스는 이 저장소에서만 관리한다.
 # 공개 저장소가 아니면 Argo CD에 저장소 자격 증명을 따로 등록해야 한다(README 참고).
 variable "gitops_repo_url" {
   type        = string
   description = "앱 매니페스트(gitops/)가 있는 Git 저장소 HTTPS 주소. 예: https://github.com/<계정>/<저장소>.git"
-  default     = "https://github.com/kshelp/tf.git"
+  default     = "https://github.com/kshelp/tf-apps.git"
 
   validation {
     condition     = startswith(var.gitops_repo_url, "https://")
@@ -207,7 +207,7 @@ variable "gitops_repo_revision" {
 variable "gitops_repo_path" {
   type        = string
   description = "저장소 안 매니페스트 디렉터리 (kustomization.yaml 위치)"
-  default     = "ch05/5.6/gitops"
+  default     = "gitops"
 }
 
 variable "gitops_app_name" {

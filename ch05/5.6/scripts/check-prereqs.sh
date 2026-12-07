@@ -6,12 +6,11 @@
 #   scripts/check-prereqs.sh
 #
 # 점검 항목
-#   1) 도구: terraform(>= 1.10), aws, docker(buildx), git / 선택: kubectl, jq
+#   1) 도구: terraform(>= 1.10), aws, git / 선택: kubectl, jq, gh(이미지 워크플로 실행)
 #   2) AWS 자격 증명 (aws sts get-caller-identity)
-#   3) Docker 데몬 실행 여부
-#   4) 키 페어: AWS에 key_name이 있는지, 로컬 ~/keys/<key_name>.pem이 있는지
-#   5) terraform.tfvars: 파일, admin_cidr가 현재 공인 IP와 같은지, db_password
-#   6) GitOps 저장소: gitops_repo_url의 gitops_repo_revision 브랜치에 접근 가능한지
+#   3) 키 페어: AWS에 key_name이 있는지, 로컬 ~/keys/<key_name>.pem이 있는지
+#   4) terraform.tfvars: 파일, admin_cidr가 현재 공인 IP와 같은지, db_password
+#   5) GitOps 저장소: gitops_repo_url의 gitops_repo_revision 브랜치에 접근 가능한지
 #
 # 환경 변수
 #   AWS_REGION : ap-northeast-2(기본)
@@ -43,11 +42,10 @@ tfvar() {
 version_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]; }
 
 echo "1) 도구"
-for cmd in terraform aws docker git; do
+for cmd in terraform aws git; do
   case "$cmd" in
     terraform) hint="brew install hashicorp/tap/terraform" ;;
     aws)       hint="brew install awscli" ;;
-    docker)    hint="brew install --cask docker" ;;
     *)         hint="brew install $cmd" ;;
   esac
   if command -v "$cmd" >/dev/null 2>&1; then ok "$cmd: $(command -v "$cmd")"; else fail "$cmd 없음 ($hint)"; fi
@@ -56,10 +54,7 @@ if command -v terraform >/dev/null 2>&1; then
   tf_ver="$(terraform version | sed -nE '1s/^Terraform v([0-9.]+).*/\1/p')"
   if version_ge "$tf_ver" "1.10.0"; then ok "terraform $tf_ver (>= 1.10)"; else fail "terraform $tf_ver → 1.10 이상 필요"; fi
 fi
-if command -v docker >/dev/null 2>&1; then
-  if docker buildx version >/dev/null 2>&1; then ok "docker buildx $(docker buildx version | awk '{print $2}')"; else fail "docker buildx 없음"; fi
-fi
-for cmd in kubectl jq; do
+for cmd in kubectl jq gh; do
   if command -v "$cmd" >/dev/null 2>&1; then ok "$cmd (선택)"; else warn "$cmd 없음 (선택: brew install $cmd)"; fi
 done
 
@@ -73,10 +68,7 @@ else
   fail "자격 증명 없음 또는 만료 (aws configure --profile <이름>, export AWS_PROFILE=<이름>)"
 fi
 
-echo "3) Docker 데몬"
-if docker info >/dev/null 2>&1; then ok "실행 중"; else fail "Docker가 실행 중이 아님 (Docker Desktop 실행)"; fi
-
-echo "4) 키 페어"
+echo "3) 키 페어"
 KEY_NAME="$(tfvar key_name mykey)"
 if aws ec2 describe-key-pairs --region "$REGION" --key-names "$KEY_NAME" >/dev/null 2>&1; then
   ok "AWS 키 페어 $KEY_NAME ($REGION)"
@@ -85,7 +77,7 @@ else
 fi
 if [ -f "$KEY_DIR/$KEY_NAME.pem" ]; then ok "로컬 $KEY_DIR/$KEY_NAME.pem"; else warn "로컬 $KEY_DIR/$KEY_NAME.pem 없음 (bastion SSH 접속에 필요)"; fi
 
-echo "5) terraform.tfvars"
+echo "4) terraform.tfvars"
 if [ -f terraform.tfvars ]; then
   ok "terraform.tfvars 있음"
   ADMIN_CIDR="$(tfvar admin_cidr "")"
@@ -102,10 +94,10 @@ else
   fail "terraform.tfvars 없음 (cp terraform.tfvars.example terraform.tfvars)"
 fi
 
-echo "6) GitOps 저장소"
-REPO_URL="$(tfvar gitops_repo_url https://github.com/kshelp/tf.git)"
+echo "5) GitOps 저장소"
+REPO_URL="$(tfvar gitops_repo_url https://github.com/kshelp/tf-apps.git)"
 REPO_REV="$(tfvar gitops_repo_revision main)"
-REPO_PATH="$(tfvar gitops_repo_path ch05/5.6/gitops)"
+REPO_PATH="$(tfvar gitops_repo_path gitops)"
 if GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code "$REPO_URL" "$REPO_REV" >/dev/null 2>&1; then
   ok "${REPO_URL} (${REPO_REV}) 접근 가능 — 경로 ${REPO_PATH}에 kustomization.yaml이 push되어 있는지 확인"
 else

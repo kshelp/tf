@@ -2,28 +2,22 @@
 # ecr.tf — Amazon ECR: web·was 컨테이너 이미지 저장소
 # -----------------------------------------------------------------------------
 # 구성도 images/architecture-eks-argocd.png
-#   Developer ──docker push──▶ Amazon ECR (<env>-web, <env>-was)
+#   tf-apps GitHub Actions ──docker push──▶ Amazon ECR (<env>-web, <env>-was)
 #   ③ web·was 노드(kubelet)가 NAT 게이트웨이를 거쳐 ECR에서 이미지를 pull 한다.
 #      인증은 노드 IAM 역할의 AmazonEC2ContainerRegistryReadOnly(iam.tf)로 하므로 imagePullSecrets가 필요 없다.
 #
 # 이미지 주소가 Git에 들어가지 않게 하는 방법
 #   ECR 주소(<계정 ID>.dkr.ecr.<리전>.amazonaws.com/<env>-web)는 계정·환경마다 다르다.
-#   gitops/ 매니페스트에는 "image: web:<태그>"처럼 이름과 태그만 적고,
+#   tf-apps의 gitops/ 매니페스트에는 "image: web:<태그>"처럼 이름과 태그만 적고,
 #   Argo CD Application이 kustomize images로 이름을 ECR 주소로 바꾼다(argocd.tf). 태그는 Git 값이 그대로 쓰인다.
 #
 # 이미지 빌드·push
-#   처음 apply 때 terraform_data.image_push가 scripts/push-images.sh를 실행해 이미지를 올린다(실습 PC에 Docker 필요).
-#   이후 앱을 바꿀 때는 gitops/<앱>.yaml의 태그를 올리고 scripts/push-images.sh 실행 → git push (README "앱 변경").
+#   테라폼은 리포지토리만 만든다. 이미지는 tf-apps 저장소의 GitHub Actions(docker-publish.yml)만 빌드·push한다.
+#   리포지토리를 새로 만든 뒤에는 비어 있으므로 워크플로를 한 번 수동 실행한다(outputs.tf의 app_image_publish_command).
 # =============================================================================
 
 locals {
   ecr_apps = toset(["web", "was"])
-
-  # 이미지 태그의 기준은 gitops/<앱>.yaml이다. 예: "image: was:1.0.0" → "1.0.0"
-  app_image_tags = {
-    for app in local.ecr_apps :
-    app => regex("image:\\s*${app}:([^\\s#]+)", file("${path.module}/gitops/${app}.yaml"))[0]
-  }
 }
 
 # ---------- 리포지토리: <env>-web, <env>-was ----------
@@ -65,32 +59,4 @@ resource "aws_ecr_lifecycle_policy" "this" {
       },
     ]
   })
-}
-
-# ---------- 첫 이미지 빌드·push ----------
-# Argo CD가 web·was를 배포하기 전에 ECR에 이미지가 있어야 한다(없으면 파드가 ImagePullBackOff).
-# 태그나 app/<앱>/ 내용이 바뀌면 다시 실행된다. 스크립트는 이미 있는 태그면 건너뛴다(IMMUTABLE).
-#
-# for_each로 앱마다 나누지 않고 하나의 리소스에서 web·was를 차례로 처리한다.
-# 나누면 테라폼이 두 스크립트를 동시에 실행하고, 두 docker login이 macOS 키체인(osxkeychain)에
-# 같은 레지스트리 자격 증명을 동시에 저장하려다 "The specified item already exists in the keychain"으로 실패한다.
-resource "terraform_data" "image_push" {
-  triggers_replace = {
-    for app in local.ecr_apps : app => {
-      repository = aws_ecr_repository.this[app].repository_url
-      tag        = local.app_image_tags[app]
-      source = sha1(join("", [
-        for f in sort(fileset("${path.module}/app/${app}", "**")) : filesha1("${path.module}/app/${app}/${f}")
-      ]))
-    }
-  }
-
-  provisioner "local-exec" {
-    command     = "scripts/push-images.sh ${join(" ", sort(tolist(local.ecr_apps)))}"
-    working_dir = path.module
-    environment = {
-      TF_VAR_env = var.env
-      AWS_REGION = var.region
-    }
-  }
 }

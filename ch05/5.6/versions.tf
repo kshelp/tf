@@ -2,7 +2,7 @@
 # versions.tf — Terraform 실행 환경, 프로바이더 설정
 # -----------------------------------------------------------------------------
 # 이 파일은 다음을 정의한다.
-# (web·was 앱은 테라폼이 아니라 Argo CD가 Git의 gitops/ 매니페스트로 배포한다 → argocd.tf)
+# (web·was 앱은 테라폼이 아니라 Argo CD가 tf-apps 저장소의 gitops/ 매니페스트로 배포한다 → argocd.tf)
 #   1) terraform 블록 : Terraform CLI 최소 버전, 사용할 프로바이더와 버전 범위
 #   2) provider "aws"        : AWS 리소스(VPC, EKS, RDS, ElastiCache, LB 등)를 만드는 프로바이더
 #   3) provider "kubernetes" : EKS 클러스터 안에 DB 초기화 Job·Secret을 만드는 프로바이더 (db_init.tf)

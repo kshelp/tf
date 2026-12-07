@@ -3,7 +3,7 @@
 # -----------------------------------------------------------------------------
 # 5.4.5 3. 데이터베이스와 사용자 생성 → Secret + Job db-init (mysql 클라이언트, was 노드에서 실행)
 #
-# web·was 앱(Deployment·Service·ConfigMap)은 테라폼이 아니라 Argo CD가 gitops/ 매니페스트로 배포한다(argocd.tf).
+# web·was 앱(Deployment·Service·ConfigMap)은 테라폼이 아니라 Argo CD가 tf-apps 저장소의 gitops/ 매니페스트로 배포한다(argocd.tf).
 # DB 암호가 들어가는 Secret과 db-init Job만 테라폼이 관리한다(암호를 Git에 올리지 않기 위해).
 #
 # 요청 흐름 (구성도 images/architecture-eks-argocd.png)

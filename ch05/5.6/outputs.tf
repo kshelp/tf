@@ -118,13 +118,13 @@ output "gitops_app" {
 
 # ---------- ECR ----------
 output "ecr_repository_urls" {
-  description = "web·was 이미지 리포지토리 (태그는 gitops/<앱>.yaml 기준)"
+  description = "web·was 이미지 리포지토리 (태그는 tf-apps의 gitops/<앱>.yaml 기준)"
   value       = { for app, repo in aws_ecr_repository.this : app => repo.repository_url }
 }
 
-output "app_images" {
-  description = "Argo CD가 배포하는 web·was 이미지"
-  value       = { for app, repo in aws_ecr_repository.this : app => "${repo.repository_url}:${local.app_image_tags[app]}" }
+output "app_image_publish_command" {
+  description = "ECR을 새로 만든 뒤 한 번 실행: tf-apps의 GitHub Actions로 web·was 이미지를 빌드·push (gh CLI 로그인 필요)"
+  value       = "gh workflow run docker-publish.yml --repo ${trimsuffix(trimprefix(var.gitops_repo_url, "https://github.com/"), ".git")} --ref ${var.gitops_repo_revision}"
 }
 
 # ---------- 배포 사용자·역할 (deployers.tf) ----------
