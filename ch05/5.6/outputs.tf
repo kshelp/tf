@@ -188,3 +188,14 @@ output "initial_passwords" {
   value       = { for k, v in aws_iam_user_login_profile.this : v.user => v.password }
   sensitive   = true
 }
+
+# ---------- GitHub Actions ECR push 역할 (github_actions.tf) ----------
+output "github_actions_role_arn" {
+  description = "GitHub Secret AWS_ROLE_ARN에 등록할 값"
+  value       = one(aws_iam_role.github_actions_ecr[*].arn)
+}
+
+output "github_actions_secret_command" {
+  description = "Secret AWS_ROLE_ARN 등록 명령 (gh CLI 로그인 필요)"
+  value       = local.create_github_actions ? "gh secret set AWS_ROLE_ARN --repo ${local.github_repository} --body \"$(terraform output -raw github_actions_role_arn)\"" : null
+}

@@ -10,3 +10,11 @@ db_password = "rootroot"        # 실습용 RDS 마스터 암호 (8자 이상)
 # gitops_repo_url      = "https://github.com/<계정>/tf-apps.git"
 # gitops_repo_revision = "main"
 # gitops_repo_path     = "gitops"
+
+# GitHub Actions ECR push 역할 (github_actions.tf) — 저장소는 gitops_repo_url 값을 쓴다
+# [필수] 계정에 GitHub OIDC 공급자가 이미 있으면 false (확인: aws iam list-open-id-connect-providers)
+github_create_oidc_provider = false
+# [선택] immutable subject 형식의 sub 접두어
+# 확인: curl -s https://api.github.com/repos/<owner>/<repo>/actions/oidc/customization/sub
+# github_sub_claim_prefix = "repo:<owner>@<owner_id>/<repo>@<repo_id>"
+# github_branch           = "main"
