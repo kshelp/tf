@@ -53,7 +53,7 @@ Argo CD가 was 노드를 쓰므로 Prometheus, Grafana, Operator, kube-state-met
 - 도구: terraform 1.10 이상, AWS CLI, git, kubectl, GitHub CLI(`gh auth login`으로 로그인)
 - AWS: 관리자 권한 자격 증명, 서울 리전의 키 페어 `mykey`
 - tf-apps 저장소: `tf`와 같은 상위 폴더에 clone
-- GitHub Actions용 IAM 역할과 tf-apps의 Actions 설정(아래 표). 만드는 방법은 [tf-apps README](https://github.com/kshelp/tf-apps#사전-설정)의 "사전 설정"을 따른다.
+- GitHub Actions용 IAM 역할과 tf-apps의 Actions 설정(아래 표). 역할은 이 폴더의 `github_actions.tf`가 만든다(`terraform.tfvars`에 `github_create_oidc_provider` 필수, 계정에 GitHub OIDC 공급자가 이미 있으면 `false`). apply 후 `terraform output -raw github_actions_secret_command`로 Secret 등록 명령을 확인한다. 나머지는 [tf-apps README](https://github.com/kshelp/tf-apps#사전-설정)의 "사전 설정"을 따른다.
 
 | 종류     | 이름                | 값                                          |
 | -------- | ------------------- | ------------------------------------------- |

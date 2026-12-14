@@ -281,3 +281,37 @@ variable "console_access" {
   description = "true면 사용자에게 콘솔 로그인 암호(초기 암호, 첫 로그인 시 변경)를 만든다. 실습용: 초기 암호가 State에 평문으로 남는다"
   default     = true
 }
+
+# ---------- GitHub Actions ECR push 역할 (github_actions.tf) ----------
+# deployers_env 워크스페이스에서만 만든다. 저장소는 gitops_repo_url에서 가져온다.
+variable "github_actions_ecr" {
+  type        = bool
+  description = "true면 GitHub Actions가 OIDC로 맡아 ECR에 push하는 IAM 역할을 만든다"
+  default     = true
+}
+
+# 기본값 없음: 계정 상태에 따라 직접 고르게 한다. 확인: aws iam list-open-id-connect-providers
+variable "github_create_oidc_provider" {
+  type        = bool
+  description = "GitHub OIDC 공급자를 새로 만들지 여부. 계정에 이미 있으면 false (계정당 하나만 만들 수 있다)"
+}
+
+# 값 확인: curl -s https://api.github.com/repos/<owner>/<repo>/actions/oidc/customization/sub 의 sub_claim_prefix
+variable "github_sub_claim_prefix" {
+  type        = string
+  description = "OIDC sub 클레임 접두어 (immutable subject 형식, 예: repo:<owner>@<owner_id>/<repo>@<repo_id>). 빈 문자열이면 기존 형식 repo:<owner>/<repo>만 허용"
+  default     = ""
+}
+
+variable "github_branch" {
+  type        = string
+  description = "역할을 맡을 수 있는 브랜치. push·workflow_dispatch 모두 이 브랜치에서 실행되어야 한다"
+  default     = "main"
+}
+
+# 바꾸면 역할을 새로 만들고 ARN도 바뀐다 → GitHub Secret AWS_ROLE_ARN도 다시 등록
+variable "github_actions_role_name" {
+  type        = string
+  description = "IAM 역할 이름. null이면 github-actions-<저장소 이름>-ecr"
+  default     = null
+}
