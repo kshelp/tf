@@ -42,6 +42,7 @@ Argo CD가 was 노드를 쓰므로 Prometheus, Grafana, Operator, kube-state-met
 | 파일                     | 내용----                                                      |
 | ------------------------ | ------------------------------------------------------------- |
 |                          |                                                               |
+| dashboards/              | Grafana 추가 대시보드 JSON (monitoring.tf가 등록)             |
 | outputs.tf               | Grafana·Prometheus 접속 명령, 이미지 워크플로 실행 명령 추가 |
 | scripts/check-prereqs.sh | Docker 점검 제거                                              |
 | tf-apps-monitoring.patch | tf-apps에 적용할 NGINX 메트릭 설정                            |
@@ -181,6 +182,8 @@ web의 NGINX 메트릭은 targets 화면의 `podMonitor/default/web/0`에서 수
 | web·was 파드별 CPU·메모리  | Kubernetes / Compute Resources / Namespace (Pods), `namespace`는 `default` 선택 |
 | 파드 하나의 상세 정보      | Kubernetes / Compute Resources / Pod                                              |
 | 노드 CPU·메모리·디스크     | Node Exporter / Nodes                                                             |
+
+**추가 대시보드**: Dashboards의 Grafana.com 폴더에 "Kubernetes cluster monitoring (via Prometheus)"가 등록된다. grafana.com의 [162번 대시보드](https://grafana.com/grafana/dashboards/162-kubernetes-pod-monitoring/)를 바탕으로, 예전 메트릭 이름을 지금 이름(`node_memory_MemTotal_bytes`, `node_cpu_seconds_total`, 레이블 `namespace`·`pod` 등)으로 고치고 클러스터 메모리·CPU·파일시스템 사용률을 게이지로 바꾼 것이다. JSON은 `dashboards/kubernetes-cluster-monitoring.json`에 있고 monitoring.tf가 불러온다. 같은 방식으로 JSON 파일을 더하고 monitoring.tf의 `dashboards`에 등록하면 파드가 교체되어도 대시보드가 남는다.
 
 **쿼리 조회**: 왼쪽 메뉴의 Explore에서 데이터 소스로 Prometheus를 고르고, 편집기를 Code로 바꾼 뒤 아래 4)의 쿼리를 실행한다.
 

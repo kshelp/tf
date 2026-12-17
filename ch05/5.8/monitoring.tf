@@ -56,6 +56,38 @@ resource "helm_release" "monitoring" {
 
       # 기본 대시보드의 표시 시간대. 차트 기본값은 utc이고, browser로 두면 접속한 PC의 시간대를 따른다.
       defaultDashboardsTimezone = "Asia/Seoul"
+
+      # 추가 대시보드: JSON 파일(dashboards/)을 Grafana에 파일로 등록한다.
+      # UI에서 Import하거나 고친 대시보드는 PVC가 없어 파드가 교체되면 사라지므로 여기서 선언한다.
+      dashboardProviders = {
+        "dashboardproviders.yaml" = {
+          apiVersion = 1
+          providers = [{
+            name            = "grafana-com"
+            orgId           = 1
+            folder          = "Grafana.com" # Grafana에서 대시보드가 들어갈 폴더
+            type            = "file"
+            disableDeletion = false
+            editable        = true
+            options         = { path = "/var/lib/grafana/dashboards/grafana-com" }
+          }]
+        }
+      }
+
+      # 키("grafana-com")는 위 provider 이름과 같아야 한다.
+      dashboards = {
+        "grafana-com" = {
+          # 원본: https://grafana.com/grafana/dashboards/162-kubernetes-pod-monitoring/
+          # 원본은 2017년 무렵의 메트릭 이름을 써서 패널에 데이터가 나오지 않는다.
+          #   node-exporter v0.16+ : node_memory_MemTotal → node_memory_MemTotal_bytes, node_cpu → node_cpu_seconds_total,
+          #                          node_filesystem_size → node_filesystem_size_bytes (device="rootfs"는 더 이상 없음)
+          #   cAdvisor 레이블      : io_kubernetes_container_name, kubernetes_pod_name → namespace, pod
+          # 그래서 쿼리를 고친 JSON을 저장소에 두고 불러온다(gnetId로 내려받지 않는다).
+          "k8s-pod-monitoring" = {
+            json = file("${path.module}/dashboards/kubernetes-cluster-monitoring.json")
+          }
+        }
+      }
     }
 
     prometheus = {
